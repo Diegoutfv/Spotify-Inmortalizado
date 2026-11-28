@@ -61,12 +61,26 @@
         <button id="plPlay" class="pill">▶ Reproducir</button>
         <button id="plShuffle" class="pill">Aleatorio</button>
       </div>
+      <input id="plFilter" class="filter" type="search" placeholder="Buscar en esta playlist…  (Ctrl+F)" autocomplete="off">
       <ul id="plTracks"></ul>
     </div>
 
     <div id="view-library" class="view" hidden>
+      <input id="libFilter" class="filter" type="search" placeholder="Buscar en tus canciones…  (Ctrl+F)" autocomplete="off">
       <ul id="libTracks"></ul>
     </div>
+  </section>
+
+  <section id="lyrics" hidden>
+    <header>
+      <div class="meta">
+        <strong id="lyricsTitle"></strong>
+        <span id="lyricsArtist"></span>
+      </div>
+      <button id="lyricsClose" title="Cerrar letras">✕</button>
+    </header>
+    <div id="lyricsBody"></div>
+    <p class="fine">Letras: LRCLIB (lrclib.net)</p>
   </section>
 
   <div id="picker" hidden>
@@ -85,6 +99,7 @@
         <span id="artist"></span>
       </div>
       <button id="like" aria-label="Me gusta" title="Me gusta">♡</button>
+      <button id="lyricsBtn" aria-label="Letras" title="Letras">♪</button>
     </div>
     <div class="controls">
       <button id="shuffle" aria-label="Aleatorio" title="Aleatorio">🔀</button>

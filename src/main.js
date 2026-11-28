@@ -1,6 +1,7 @@
 const { invoke } = window.__TAURI__.core;
 const { openUrl } = window.__TAURI__.opener;
 
+const APP_NAME = "Spotify Inmortalizado";
 const PORT = 8888;
 const REDIRECT_URI = `http://127.0.0.1:${PORT}/callback`;
 const SCOPES = [
@@ -39,6 +40,7 @@ const ICON = {
   heart: svg("M16.5 3c-1.74 0-3.41.81-4.5 2.09C10.91 3.81 9.24 3 7.5 3 4.42 3 2 5.42 2 8.5c0 3.78 3.4 6.86 8.55 11.54L12 21.35l1.45-1.32C18.6 15.36 22 12.28 22 8.5 22 5.42 19.58 3 16.5 3zm-4.4 15.55-.1.1-.1-.1C7.14 14.24 4 11.39 4 8.5 4 6.5 5.5 5 7.5 5c1.54 0 3.04.99 3.57 2.36h1.87C13.46 5.99 14.96 5 16.5 5c2 0 3.5 1.5 3.5 3.5 0 2.89-3.14 5.74-7.9 10.05z"),
   heartFill: svg("M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"),
   logout: svg("M17 7l-1.41 1.41L18.17 11H8v2h10.17l-2.58 2.58L17 17l5-5zM4 5h8V3H4c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h8v-2H4V5z"),
+  lyrics: svg("M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-2 12H6v-2h12v2zm0-3H6V9h12v2zm0-3H6V6h12v2z"),
   pin: svg("M16 9V4h1c.55 0 1-.45 1-1s-.45-1-1-1H7c-.55 0-1 .45-1 1s.45 1 1 1h1v5c0 1.66-1.34 3-3 3v2h5.97v7l1 1 1-1v-7H19v-2c-1.66 0-3-1.34-3-3z"),
 };
 
@@ -296,6 +298,7 @@ function navGo(delta) {
 }
 
 function selectTab(name, fromHistory = false) {
+  if (!$("lyrics").hidden) toggleLyrics(false);
   if (!fromHistory) navPush({ tab: name });
   showView(name);
   if (name === "playlists") loadPlaylists();
@@ -408,12 +411,38 @@ function renderPlaylists() {
 
 let openPl = null; // { uri }
 
+/* Buscador dentro de una playlist / de Me gusta (filtra en el equipo, sin pedir nada a Spotify) */
+let plAll = [];
+let plContext = null;
+let libAll = [];
+
+function filterTracks(all, query) {
+  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return all;
+  return all.filter((t) => {
+    const hay = `${t.name} ${artistNames(t)} ${t.album?.name || ""}`.toLowerCase();
+    return words.every((w) => hay.includes(w));
+  });
+}
+
+function applyFilter(ul, all, query, context) {
+  const list = filterTracks(all, query);
+  renderTracks(ul, list, { context });
+  if (query.trim()) setStatus(list.length ? `${list.length} de ${all.length} canciones` : "Sin coincidencias");
+  else setStatus("");
+}
+
+const applyPlFilter = () => applyFilter($("plTracks"), plAll, $("plFilter").value, plContext);
+const applyLibFilter = () => applyFilter($("libTracks"), libAll, $("libFilter").value, null);
+
 async function openPlaylist(p, fromHistory = false) {
   if (!fromHistory) navPush({ playlist: p });
   showView("playlist");
   openPl = { uri: p.uri };
   $("plTitle").textContent = p.name;
   $("plTracks").textContent = "";
+  $("plFilter").value = "";
+  plAll = [];
   if (!canListItems(p)) return setStatus(NO_LIST_MSG);
   setStatus("Cargando canciones…");
   try {
@@ -422,7 +451,9 @@ async function openPlaylist(p, fromHistory = false) {
     let entries = data.items;
     if (data.next) entries = entries.concat(await fetchAll(data.next, 100));
     const list = entries.map(trackOf).filter(Boolean);
-    renderTracks($("plTracks"), list, { context: p.uri });
+    plAll = list;
+    plContext = p.uri;
+    applyPlFilter();
     const skipped = entries.length - list.length;
     setStatus(list.length
       ? (skipped ? `${skipped} elementos no mostrados (archivos locales o podcasts)` : "")
@@ -484,7 +515,9 @@ async function loadLibrary() {
   try {
     const entries = await fetchAll("/me/tracks?limit=50", 100);
     const list = entries.map(trackOf).filter(Boolean);
-    renderTracks($("libTracks"), list);
+    $("libFilter").value = "";
+    libAll = list;
+    applyLibFilter();
     setStatus(list.length ? "" : "Aún no tienes canciones guardadas");
   } catch (e) {
     setStatus(e.message, true);
@@ -500,6 +533,7 @@ function setLiked(v) {
   liked = v;
   $("like").innerHTML = v ? ICON.heartFill : ICON.heart;
   $("like").classList.toggle("on", v);
+  publishThumb();
 }
 
 async function refreshLiked(uri) {
@@ -520,6 +554,65 @@ async function toggleLike() {
   } catch (e) {
     setStatus(e.message, true);
   }
+}
+
+/* ---------- Controles y estado de reproducción ---------- */
+
+// Controles de reproducción (botones, teclas multimedia y miniatura de la barra de tareas).
+const ctl = {
+  toggle: () => player?.togglePlay(),
+  play: () => player?.resume(),
+  pause: () => player?.pause(),
+  next: () => player?.nextTrack(),
+  prev: () => player?.previousTrack(),
+};
+
+// Título de la ventana: "Artista - Canción" mientras suena algo (se ve en la barra de tareas).
+let lastWindowTitle = "";
+function setWindowTitle(text) {
+  if (text === lastWindowTitle) return;
+  lastWindowTitle = text;
+  try { window.__TAURI__.window.getCurrentWindow().setTitle(text); } catch {}
+}
+
+// Informa a Windows (título de ventana, panel multimedia y botones de la miniatura) de lo que suena.
+let npPlaying = false;
+let npKey = "";
+
+function publishThumb(isLiked = liked) {
+  invoke("thumb_update", { playing: npPlaying, liked: !!isLiked }).catch(() => {});
+}
+
+function publishNowPlaying({ title, artist, album, cover, playing, liked: isLiked }) {
+  npPlaying = playing;
+  setWindowTitle(playing ? (artist ? `${artist} - ${title}` : title) : APP_NAME);
+  if ("mediaSession" in navigator) {
+    const key = `${title}|${artist}|${cover}`;
+    if (key !== npKey) {
+      npKey = key;
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title,
+        artist,
+        album,
+        artwork: cover ? [{ src: cover, sizes: "300x300" }] : [],
+      });
+    }
+    navigator.mediaSession.playbackState = playing ? "playing" : "paused";
+  }
+  invoke("media_update", { title, artist, album, cover, playing }).catch(() => {});
+  publishThumb(isLiked);
+}
+
+
+function setupThumbButtons() {
+  window.__TAURI__.event.listen("thumb-click", (e) => {
+    switch (e.payload) {
+      case "like": toggleLike(); break;
+      case "prev": mediaAction("prev", ctl.prev); break;
+      case "playpause": ctl.toggle(); break;
+      case "next": mediaAction("next", ctl.next); break;
+    }
+  }).catch(() => {});
 }
 
 /* ---------- Reproductor (Web Playback SDK) ---------- */
@@ -547,8 +640,8 @@ function setupMediaSession() {
   const ms = navigator.mediaSession;
   if (!ms) return;
   const set = (action, fn) => { try { ms.setActionHandler(action, fn); } catch {} };
-  set("nexttrack", () => mediaAction("next", () => player?.nextTrack()));
-  set("previoustrack", () => mediaAction("prev", () => player?.previousTrack()));
+  set("nexttrack", () => mediaAction("next", ctl.next));
+  set("previoustrack", () => mediaAction("prev", ctl.prev));
 }
 
 async function setupMediaKeys() {
@@ -556,10 +649,10 @@ async function setupMediaKeys() {
   // Gancho de teclado del sistema (Rust): funciona aunque un juego tenga el foco.
   try {
     await window.__TAURI__.event.listen("media-key", (e) => {
-      if (e.payload === "next") mediaAction("next", () => player?.nextTrack());
-      else if (e.payload === "prev") mediaAction("prev", () => player?.previousTrack());
-      else if (e.payload === "play") player?.resume();
-      else if (e.payload === "pause") player?.pause();
+      if (e.payload === "next") mediaAction("next", ctl.next);
+      else if (e.payload === "prev") mediaAction("prev", ctl.prev);
+      else if (e.payload === "play") ctl.play();
+      else if (e.payload === "pause") ctl.pause();
     });
   } catch (err) {
     console.warn("No se pudo escuchar media-key:", err);
@@ -574,8 +667,8 @@ async function setupMediaKeys() {
       console.warn(`No se pudo registrar ${key}:`, err);
     }
   };
-  await bind("MediaTrackNext", () => mediaAction("next", () => player?.nextTrack()));
-  await bind("MediaTrackPrevious", () => mediaAction("prev", () => player?.previousTrack()));
+  await bind("MediaTrackNext", () => mediaAction("next", ctl.next));
+  await bind("MediaTrackPrevious", () => mediaAction("prev", ctl.prev));
 }
 
 function initPlayer() {
@@ -609,9 +702,7 @@ function renderState(state) {
   $("artist").textContent = t.artists.map((a) => a.name).join(", ");
   $("cover").src = t.album.images[0]?.url || "";
   $("toggle").innerHTML = state.paused ? ICON.play : ICON.pause;
-  // Estado de reproducción para el panel multimedia de Windows (título, artista, portada, progreso).
   if ("mediaSession" in navigator) {
-    navigator.mediaSession.playbackState = state.paused ? "paused" : "playing";
     try {
       navigator.mediaSession.setPositionState({
         duration: state.duration / 1000,
@@ -620,14 +711,15 @@ function renderState(state) {
       });
     } catch {}
   }
-  // Panel multimedia nativo de Windows (SMTC, desde Rust): canción, artista y portada.
-  window.__TAURI__.core.invoke("media_update", {
+  // Título de ventana, panel multimedia de Windows y botones de la miniatura.
+  publishNowPlaying({
     title: t.name,
     artist: t.artists.map((a) => a.name).join(", "),
     album: t.album?.name || "",
     cover: t.album?.images?.[0]?.url || "",
     playing: !state.paused,
-  }).catch(() => {});
+    liked,
+  });
   shuffleOn = state.shuffle;
   $("shuffle").classList.toggle("on", state.shuffle);
   $("repeat").classList.toggle("on", state.repeat_mode > 0);
@@ -636,23 +728,211 @@ function renderState(state) {
     currentUri = t.uri;
     setLiked(false);
     refreshLiked(t.uri);
-    if ("mediaSession" in navigator) {
-      navigator.mediaSession.metadata = new MediaMetadata({
-        title: t.name,
-        artist: t.artists.map((a) => a.name).join(", "),
-        album: t.album?.name || "",
-        artwork: (t.album?.images || []).slice(0, 1).map((i) => ({ src: i.url, sizes: "300x300" })),
-      });
-    }
+    if (!$("lyrics").hidden) refreshLyrics();
   }
 }
 
 setInterval(() => {
   if (!lastState || seeking) return;
+
   const pos = lastState.paused ? lastState.position : lastState.position + (Date.now() - lastState.timestamp);
   $("seek").value = lastState.duration ? Math.min(1000, (pos / lastState.duration) * 1000) : 0;
   setFill($("seek"));
 }, 500);
+
+/* ---------- Letras (servicio LRCLIB) ---------- */
+
+// Las letras se piden a lrclib.net (gratuito, sin cuenta). Solo se envían título, artista, álbum y duración.
+const LYRICS_API = "https://lrclib.net/api";
+const lyricsCache = new Map();
+let lyricsLines = []; // [{ t: segundos, text }] cuando la letra está sincronizada
+let lyricsActive = -1;
+let lyricsToken = 0;
+let lyricsUserScroll = 0;
+let lyricsPos = 0; // posición de desplazamiento animada
+let lyricsTarget = null;
+let lyricsRaf = 0;
+let lyricsLastFrame = 0;
+
+function parseLrc(lrc) {
+  const out = [];
+  for (const raw of lrc.split("\n")) {
+    const m = raw.match(/^\s*((?:\[\d+:\d+(?:\.\d+)?\])+)\s*(.*)$/);
+    if (!m) continue;
+    const text = m[2].trim();
+    for (const tag of m[1].match(/\[\d+:\d+(?:\.\d+)?\]/g)) {
+      const [mm, ss] = tag.slice(1, -1).split(":");
+      out.push({ t: Number(mm) * 60 + Number(ss), text });
+    }
+  }
+  return out.sort((a, b) => a.t - b.t);
+}
+
+// Quita sufijos que suelen impedir encontrar la letra ("- Remastered 2011", "(feat. X)").
+function cleanTitle(name) {
+  return name
+    .replace(/\s*[-–]\s*(?:\d{4}\s+)?(?:remaster(?:ed)?|live|mono|stereo|single|radio|version|edit|deluxe).*$/i, "")
+    .replace(/\s*\((?:feat|with|ft)\.?[^)]*\)/gi, "")
+    .trim();
+}
+
+async function fetchLyrics(t, durationMs) {
+  if (lyricsCache.has(t.uri)) return lyricsCache.get(t.uri);
+  const artist = t.artists?.[0]?.name || "";
+  const secs = Math.round((durationMs || 0) / 1000);
+  const title = cleanTitle(t.name);
+  try {
+    let data = null;
+    const exact = await fetch(`${LYRICS_API}/get?${new URLSearchParams({
+      track_name: title, artist_name: artist, album_name: t.album?.name || "", duration: String(secs),
+    })}`);
+    if (exact.ok) {
+      data = await exact.json();
+    } else if (exact.status === 404) {
+      const res = await fetch(`${LYRICS_API}/search?${new URLSearchParams({ track_name: title, artist_name: artist })}`);
+      if (res.ok) {
+        const list = (await res.json()).filter((x) => !secs || Math.abs((x.duration || 0) - secs) <= 6);
+        data = list.find((x) => x.syncedLyrics) || list.find((x) => x.plainLyrics) || null;
+      }
+    } else {
+      return null; // error temporal del servicio: no se guarda en caché
+    }
+    const result = data
+      ? {
+          synced: data.syncedLyrics ? parseLrc(data.syncedLyrics) : null,
+          plain: data.plainLyrics || null,
+          instrumental: !!data.instrumental,
+        }
+      : { none: true };
+    lyricsCache.set(t.uri, result);
+    return result;
+  } catch {
+    return null; // sin conexión
+  }
+}
+
+function showLyricsMessage(text) {
+  const body = $("lyricsBody");
+  body.textContent = "";
+  lyricsLines = [];
+  lyricsActive = -1;
+  const p = document.createElement("p");
+  p.className = "msg";
+  p.textContent = text;
+  body.append(p);
+}
+
+function lyricsPositionSec() {
+  if (!lastState) return 0;
+  const pos = lastState.paused ? lastState.position : lastState.position + (Date.now() - lastState.timestamp);
+  return pos / 1000;
+}
+
+function tickLyrics(force = false) {
+  if (!lyricsLines.length) return;
+  const pos = lyricsPositionSec() + 0.25;
+  let lo = 0;
+  let hi = lyricsLines.length - 1;
+  let idx = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (lyricsLines[mid].t <= pos) { idx = mid; lo = mid + 1; } else hi = mid - 1;
+  }
+  if (idx === lyricsActive && !force) return;
+  const body = $("lyricsBody");
+  const kids = body.children;
+  kids[lyricsActive]?.classList.remove("active");
+  lyricsActive = idx;
+  // Distancia a la línea actual: las cercanas se ven más claras y las lejanas se apagan poco a poco.
+  for (let i = 0; i < kids.length; i++) kids[i].style.setProperty("--d", String(Math.min(Math.abs(i - idx), 5)));
+  const el = kids[idx];
+  if (el) {
+    el.classList.add("active");
+    lyricsTarget = Math.max(0, el.offsetTop - body.clientHeight / 2 + el.offsetHeight / 2);
+    if (force) { body.scrollTop = lyricsTarget; lyricsPos = lyricsTarget; }
+  }
+}
+
+// Deslizamiento continuo hacia la línea actual (suavizado exponencial, independiente de los FPS).
+function lyricsFrame(now) {
+  lyricsRaf = 0;
+  if ($("lyrics").hidden) return;
+  const body = $("lyricsBody");
+  const dt = Math.min(64, now - (lyricsLastFrame || now));
+  lyricsLastFrame = now;
+  if (Date.now() - lyricsUserScroll <= 4000) {
+    lyricsPos = body.scrollTop; // si el usuario se desplaza, se respeta su posición
+  } else if (lyricsTarget !== null) {
+    const diff = lyricsTarget - lyricsPos;
+    if (Math.abs(diff) >= 0.4) {
+      lyricsPos += diff * (1 - Math.exp(-dt / 170));
+      body.scrollTop = lyricsPos;
+    }
+  }
+  lyricsRaf = requestAnimationFrame(lyricsFrame);
+}
+
+function startLyricsLoop() {
+  if (lyricsRaf) return;
+  lyricsLastFrame = 0;
+  lyricsRaf = requestAnimationFrame(lyricsFrame);
+}
+
+function renderLyrics(res) {
+  if (!res) return showLyricsMessage("No se pudo cargar la letra. Revisa tu conexión.");
+  if (res.instrumental) return showLyricsMessage("Instrumental ♪");
+  const body = $("lyricsBody");
+  if (res.synced?.length) {
+    body.textContent = "";
+    lyricsActive = -1;
+    lyricsLines = res.synced;
+    res.synced.forEach((l) => {
+      const p = document.createElement("p");
+      p.textContent = l.text || "♪";
+      p.title = "Ir a este punto";
+      p.addEventListener("click", () => { lyricsUserScroll = 0; player?.seek(l.t * 1000); });
+      body.append(p);
+    });
+    tickLyrics(true);
+  } else if (res.plain) {
+    body.textContent = "";
+    lyricsLines = [];
+    lyricsActive = -1;
+    res.plain.split("\n").forEach((line) => {
+      const p = document.createElement("p");
+      p.className = "plain";
+      p.textContent = line || " ";
+      body.append(p);
+    });
+  } else {
+    showLyricsMessage("No hay letra disponible para esta canción.");
+  }
+}
+
+async function refreshLyrics() {
+  const st = lastState;
+  if (!st) return showLyricsMessage("Reproduce una canción para ver su letra.");
+  const t = st.track_window.current_track;
+  $("lyricsTitle").textContent = t.name;
+  $("lyricsArtist").textContent = artistNames(t);
+  const token = ++lyricsToken;
+  showLyricsMessage("Buscando letra…");
+  const res = await fetchLyrics(t, st.duration);
+  if (token === lyricsToken) renderLyrics(res);
+}
+
+function toggleLyrics(force) {
+  const open = force ?? $("lyrics").hidden;
+  $("lyrics").hidden = !open;
+  $("app").hidden = open;
+  $("lyricsBtn").classList.toggle("on", open);
+  if (open) {
+    refreshLyrics();
+    startLyricsLoop();
+  }
+}
+
+setInterval(() => { if (!$("lyrics").hidden) tickLyrics(); }, 250);
 
 /* ---------- Aviso de nueva versión ---------- */
 
@@ -706,6 +986,7 @@ function startApp() {
   $("app").hidden = false;
   $("player").hidden = false;
   initPlayer();
+  setupThumbButtons();
   selectTab("playlists");
   checkForUpdate();
 }
@@ -727,6 +1008,11 @@ $("newPlForm").addEventListener("submit", (e) => {
 });
 $("pickerClose").addEventListener("click", () => { $("picker").hidden = true; });
 $("like").addEventListener("click", toggleLike);
+$("lyricsBtn").addEventListener("click", () => toggleLyrics());
+$("lyricsClose").addEventListener("click", () => toggleLyrics(false));
+$("lyricsBody").addEventListener("wheel", () => { lyricsUserScroll = Date.now(); }, { passive: true });
+$("lyricsBody").addEventListener("pointerdown", () => { lyricsUserScroll = Date.now(); });
+window.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("lyrics").hidden) toggleLyrics(false); });
 $("shuffle").addEventListener("click", () => setShuffle(!shuffleOn));
 $("repeat").addEventListener("click", cycleRepeat);
 $("plPlay").addEventListener("click", async () => {
@@ -739,14 +1025,37 @@ $("plShuffle").addEventListener("click", async () => {
   await setShuffle(true);
   play([], null, openPl.uri);
 });
-$("toggle").addEventListener("click", () => player?.togglePlay());
-$("prev").addEventListener("click", () => player?.previousTrack());
-$("next").addEventListener("click", () => player?.nextTrack());
-$("vol").addEventListener("input", (e) => { setFill(e.target); player?.setVolume(Number(e.target.value) / 100); });
+$("toggle").addEventListener("click", ctl.toggle);
+$("prev").addEventListener("click", ctl.prev);
+$("next").addEventListener("click", ctl.next);
+$("vol").addEventListener("input", (e) => {
+  setFill(e.target);
+  const v = Number(e.target.value) / 100;
+  player?.setVolume(v);
+});
 $("seek").addEventListener("input", (e) => { seeking = true; setFill(e.target); });
 $("seek").addEventListener("change", (e) => {
-  if (lastState) player?.seek((Number(e.target.value) / 1000) * lastState.duration);
+  const frac = Number(e.target.value) / 1000;
+  if (lastState) player?.seek(frac * lastState.duration);
+
   seeking = false;
+});
+
+// Buscador dentro de listas.
+$("plFilter").addEventListener("input", applyPlFilter);
+$("libFilter").addEventListener("input", applyLibFilter);
+for (const id of ["plFilter", "libFilter"]) {
+  $(id).addEventListener("keydown", (e) => {
+    if (e.key === "Escape") { e.target.value = ""; e.target.dispatchEvent(new Event("input")); }
+  });
+}
+
+window.addEventListener("keydown", (e) => {
+  if (!(e.ctrlKey && e.key.toLowerCase() === "f")) return;
+  const target = !$("view-playlist").hidden ? $("plFilter")
+    : !$("view-library").hidden ? $("libFilter")
+    : !$("view-search").hidden ? $("q") : null;
+  if (target) { e.preventDefault(); target.focus(); target.select(); }
 });
 
 $("shuffle").innerHTML = ICON.shuffle;
@@ -756,6 +1065,7 @@ $("next").innerHTML = ICON.next;
 $("repeat").innerHTML = ICON.repeat;
 $("like").innerHTML = ICON.heart;
 $("logout").innerHTML = ICON.logout;
+$("lyricsBtn").innerHTML = ICON.lyrics;
 setFill($("vol"));
 setFill($("seek"));
 

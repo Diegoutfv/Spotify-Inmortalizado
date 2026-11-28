@@ -57,6 +57,8 @@ async fn wait_for_callback(port: u16) -> Result<String, String> {
 mod media_hook;
 #[cfg(windows)]
 mod smtc;
+#[cfg(windows)]
+mod thumbbar;
 
 /// El frontend informa de la canción actual para mostrarla en el panel multimedia de Windows.
 #[tauri::command]
@@ -65,6 +67,15 @@ fn media_update(title: String, artist: String, album: String, cover: String, pla
     smtc::send(smtc::Update { title, artist, album, cover, playing });
     #[cfg(not(windows))]
     let _ = (title, artist, album, cover, playing);
+}
+
+/// Actualiza los botones de la miniatura de la barra de tareas (play/pausa y me gusta).
+#[tauri::command]
+fn thumb_update(app: tauri::AppHandle, playing: bool, liked: bool) {
+    #[cfg(windows)]
+    let _ = app.run_on_main_thread(move || thumbbar::update(playing, liked));
+    #[cfg(not(windows))]
+    let _ = (app, playing, liked);
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -80,6 +91,7 @@ pub fn run() {
                 if let Some(window) = app.get_webview_window("main") {
                     if let Ok(hwnd) = window.hwnd() {
                         smtc::start(app.handle().clone(), hwnd.0 as isize);
+                        thumbbar::start(app.handle().clone(), hwnd.0 as isize);
                     }
                 }
             }
@@ -87,7 +99,7 @@ pub fn run() {
             let _ = app;
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![wait_for_callback, media_update])
+        .invoke_handler(tauri::generate_handler![wait_for_callback, media_update, thumb_update])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

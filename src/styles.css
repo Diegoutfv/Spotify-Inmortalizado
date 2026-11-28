@@ -213,3 +213,35 @@ input[type="range"]:hover::-webkit-slider-thumb, input[type="range"]:active::-we
 #updateBar .pill { background: rgba(0, 0, 0, 0.3); box-shadow: none; padding: 5px 14px; }
 #updateBar .pill:hover, #updateBar button:hover { background: rgba(0, 0, 0, 0.45); }
 #updateClose { font-size: 14px; padding: 4px 8px; border-radius: 6px; }
+/* ---------- Buscador dentro de listas ---------- */
+.filter { margin: 0 0 10px; }
+
+/* ---------- Letras ---------- */
+#lyrics { flex: 1; overflow: hidden; display: flex; flex-direction: column; padding: 0 20px 8px; }
+#lyrics header { position: static; padding: 14px 0 6px; background: none; }
+#lyrics header .meta { flex: 1; }
+#lyricsBody {
+  flex: 1; overflow-y: auto; padding: 30vh 4px; scroll-behavior: smooth;
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 14%, #000 86%, transparent);
+  mask-image: linear-gradient(to bottom, transparent, #000 14%, #000 86%, transparent);
+}
+#lyricsBody p {
+  margin: 0; padding: 8px 0; font-size: 22px; font-weight: 800; line-height: 1.25;
+  color: rgba(255, 255, 255, 0.28); cursor: pointer; transition: color .25s, transform .25s; transform-origin: left center;
+}
+#lyricsBody p:hover { color: rgba(255, 255, 255, 0.6); }
+#lyricsBody p.active { color: #fff; transform: scale(1.04); text-shadow: 0 0 24px rgba(225, 29, 46, 0.45); }
+#lyricsBody p.plain { font-size: 17px; font-weight: 600; color: rgba(255, 255, 255, 0.82); cursor: default; }
+#lyricsBody p.msg { font-size: 15px; font-weight: 500; text-align: center; padding: 20px 0; cursor: default; transform: none; color: var(--muted); }
+#lyrics .fine { text-align: center; font-size: 11px; color: var(--muted); margin: 4px 0 0; }
+#lyricsBtn { color: var(--muted); }
+#lyricsBtn:hover { color: var(--text); }
+#lyricsBtn.on { color: var(--red-2); background: rgba(255, 66, 87, 0.12); }
+/* ---------- Letras: transiciones más fluidas ---------- */
+#lyricsBody { position: relative; scroll-behavior: auto; }
+#lyricsBody p {
+  --d: 5;
+  color: rgba(255, 255, 255, calc(0.6 - var(--d) * 0.07));
+  transition: color .7s ease, transform .7s cubic-bezier(.22, 1, .36, 1), text-shadow .7s ease;
+}
+#lyricsBody p.active { transition-duration: .45s; }

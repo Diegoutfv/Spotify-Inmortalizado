@@ -73,6 +73,7 @@ fn create(hwnd: isize, app: &AppHandle) -> windows::core::Result<SystemMediaTran
 
 fn apply_metadata(smtc: &SystemMediaTransportControls, u: &Update) -> windows::core::Result<()> {
     let updater = smtc.DisplayUpdater()?;
+    updater.ClearAll()?; // evita que se quede la portada de la canción anterior
     updater.SetType(MediaPlaybackType::Music)?;
     let music = updater.MusicProperties()?;
     music.SetTitle(&HSTRING::from(u.title.as_str()))?;
