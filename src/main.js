@@ -41,6 +41,8 @@ const ICON = {
   heartFill: svg("M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"),
   logout: svg("M17 7l-1.41 1.41L18.17 11H8v2h10.17l-2.58 2.58L17 17l5-5zM4 5h8V3H4c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h8v-2H4V5z"),
   lyrics: svg("M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-2 12H6v-2h12v2zm0-3H6V9h12v2zm0-3H6V6h12v2z"),
+  queue: svg("M15 6H3v2h12V6zm0 4H3v2h12v-2zM3 16h8v-2H3v2zM17 6v8.18c-.31-.11-.65-.18-1-.18-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3V8h3V6h-5z"),
+  queueAdd: svg("M3 6h11v2H3zM3 10h11v2H3zM3 14h7v2H3zM15 16h6v2h-6zM17 14h2v6h-2z"),
   pin: svg("M16 9V4h1c.55 0 1-.45 1-1s-.45-1-1-1H7c-.55 0-1 .45-1 1s.45 1 1 1h1v5c0 1.66-1.34 3-3 3v2h5.97v7l1 1 1-1v-7H19v-2c-1.66 0-3-1.34-3-3z"),
 };
 
@@ -203,12 +205,12 @@ function makeRow({ img, title, subtitle, onClick, action }) {
   sp.textContent = subtitle || "";
   meta.append(s, sp);
   li.append(im, meta);
-  if (action) {
+  for (const a of [].concat(action || [])) {
     const b = document.createElement("button");
-    if (action.html) b.innerHTML = action.html; else b.textContent = action.label;
-    b.title = action.title;
-    if (action.cls) b.className = action.cls;
-    b.addEventListener("click", (e) => { e.stopPropagation(); action.run(); });
+    if (a.html) b.innerHTML = a.html; else b.textContent = a.label;
+    b.title = a.title;
+    if (a.cls) b.className = a.cls;
+    b.addEventListener("click", (e) => { e.stopPropagation(); a.run(); });
     li.append(b);
   }
   li.addEventListener("click", onClick);
@@ -225,7 +227,10 @@ function renderTracks(ul, list, { append = false, context = null } = {}) {
       title: t.name,
       subtitle: artistNames(t),
       onClick: () => play(list, i, context),
-      action: { label: "＋", title: "Añadir a playlist", run: () => openPicker(t.uri) },
+      action: [
+        { html: ICON.queueAdd, title: "Añadir a la cola", run: () => addToQueue(t) },
+        { label: "＋", title: "Añadir a playlist", run: () => openPicker(t.uri) },
+      ],
     }));
   });
 }
@@ -298,7 +303,7 @@ function navGo(delta) {
 }
 
 function selectTab(name, fromHistory = false) {
-  if (!$("lyrics").hidden) toggleLyrics(false);
+  if (!$("lyrics").hidden || !$("queue").hidden) setPanel(null);
   if (!fromHistory) navPush({ tab: name });
   showView(name);
   if (name === "playlists") loadPlaylists();
@@ -729,6 +734,7 @@ function renderState(state) {
     setLiked(false);
     refreshLiked(t.uri);
     if (!$("lyrics").hidden) refreshLyrics();
+    if (!$("queue").hidden) refreshQueue();
   }
 }
 
@@ -921,18 +927,103 @@ async function refreshLyrics() {
   if (token === lyricsToken) renderLyrics(res);
 }
 
-function toggleLyrics(force) {
-  const open = force ?? $("lyrics").hidden;
-  $("lyrics").hidden = !open;
-  $("app").hidden = open;
-  $("lyricsBtn").classList.toggle("on", open);
-  if (open) {
-    refreshLyrics();
-    startLyricsLoop();
+
+
+setInterval(() => { if (!$("lyrics").hidden) tickLyrics(); }, 250);
+
+/* ---------- Cola de reproducción ---------- */
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+let queueToken = 0;
+
+// Spotify solo permite añadir al final de la cola; su API no permite quitar ni reordenar elementos.
+async function addToQueue(t) {
+  try {
+    const params = new URLSearchParams({ uri: t.uri });
+    if (deviceId) params.set("device_id", deviceId);
+    await api(`/me/player/queue?${params}`, { method: "POST" });
+    setStatus(`Añadida a la cola: ${t.name}`);
+    if (!$("queue").hidden) refreshQueue();
+  } catch (e) {
+    setStatus(/no active device|NO_ACTIVE_DEVICE/i.test(e.message)
+      ? "Reproduce una canción primero para poder usar la cola."
+      : e.message, true);
   }
 }
 
-setInterval(() => { if (!$("lyrics").hidden) tickLyrics(); }, 250);
+function queueRows(ul, items, skipable) {
+  ul.textContent = "";
+  items.forEach((t, i) => {
+    ul.append(makeRow({
+      img: t.album?.images?.at(-1)?.url || t.images?.at(-1)?.url,
+      title: t.name,
+      subtitle: t.artists ? artistNames(t) : (t.show?.name || ""),
+      onClick: skipable ? () => skipToQueueItem(i) : () => {},
+    }));
+  });
+}
+
+function renderQueue(data) {
+  const now = data?.currently_playing ? [data.currently_playing] : [];
+  const next = (data?.queue || []).filter(Boolean);
+  queueRows($("queueNow"), now, false);
+  queueRows($("queueNext"), next, true);
+  $("queueNowTitle").hidden = !now.length;
+  $("queueNextTitle").hidden = !next.length;
+  $("queueEmpty").hidden = next.length > 0;
+  $("queueSub").textContent = next.length ? `${next.length} canciones a continuación` : "";
+}
+
+async function refreshQueue() {
+  const token = ++queueToken;
+  try {
+    const data = await api("/me/player/queue");
+    if (token === queueToken) renderQueue(data);
+  } catch (e) {
+    if (token === queueToken) {
+      $("queueSub").textContent = "";
+      $("queueEmpty").hidden = false;
+      $("queueEmpty").textContent = `No se pudo cargar la cola: ${e.message}`;
+    }
+  }
+}
+
+// Spotify no permite saltar a un punto de la cola: se avanza canción por canción hasta llegar a ella.
+async function skipToQueueItem(i) {
+  try {
+    for (let k = 0; k <= i; k++) {
+      await player?.nextTrack();
+      await sleep(350);
+    }
+  } catch (e) {
+    setStatus(e.message, true);
+  }
+  refreshQueue();
+}
+
+// Solo un panel a la vez (letras o cola); cualquiera de ellos sustituye a la vista normal.
+function setPanel(name) {
+  const lyricsOpen = name === "lyrics";
+  const queueOpen = name === "queue";
+  $("lyrics").hidden = !lyricsOpen;
+  $("queue").hidden = !queueOpen;
+  $("app").hidden = !!name;
+  $("lyricsBtn").classList.toggle("on", lyricsOpen);
+  $("queueBtn").classList.toggle("on", queueOpen);
+  if (lyricsOpen) {
+    refreshLyrics();
+    startLyricsLoop();
+  }
+  if (queueOpen) refreshQueue();
+}
+
+function toggleLyrics(force) {
+  setPanel((force ?? $("lyrics").hidden) ? "lyrics" : null);
+}
+
+function toggleQueue(force) {
+  setPanel((force ?? $("queue").hidden) ? "queue" : null);
+}
 
 /* ---------- Aviso de nueva versión ---------- */
 
@@ -1009,10 +1100,12 @@ $("newPlForm").addEventListener("submit", (e) => {
 $("pickerClose").addEventListener("click", () => { $("picker").hidden = true; });
 $("like").addEventListener("click", toggleLike);
 $("lyricsBtn").addEventListener("click", () => toggleLyrics());
+$("queueBtn").addEventListener("click", () => toggleQueue());
+$("queueClose").addEventListener("click", () => toggleQueue(false));
 $("lyricsClose").addEventListener("click", () => toggleLyrics(false));
 $("lyricsBody").addEventListener("wheel", () => { lyricsUserScroll = Date.now(); }, { passive: true });
 $("lyricsBody").addEventListener("pointerdown", () => { lyricsUserScroll = Date.now(); });
-window.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("lyrics").hidden) toggleLyrics(false); });
+window.addEventListener("keydown", (e) => { if (e.key === "Escape" && (!$("lyrics").hidden || !$("queue").hidden)) setPanel(null); });
 $("shuffle").addEventListener("click", () => setShuffle(!shuffleOn));
 $("repeat").addEventListener("click", cycleRepeat);
 $("plPlay").addEventListener("click", async () => {
@@ -1066,6 +1159,7 @@ $("repeat").innerHTML = ICON.repeat;
 $("like").innerHTML = ICON.heart;
 $("logout").innerHTML = ICON.logout;
 $("lyricsBtn").innerHTML = ICON.lyrics;
+$("queueBtn").innerHTML = ICON.queue;
 setFill($("vol"));
 setFill($("seek"));
 

@@ -245,3 +245,18 @@ input[type="range"]:hover::-webkit-slider-thumb, input[type="range"]:active::-we
   transition: color .7s ease, transform .7s cubic-bezier(.22, 1, .36, 1), text-shadow .7s ease;
 }
 #lyricsBody p.active { transition-duration: .45s; }
+/* ---------- Cola de reproducción ---------- */
+#queue { flex: 1; overflow: hidden; display: flex; flex-direction: column; padding: 0 16px 8px; }
+#queue header { position: static; padding: 14px 0 6px; background: none; }
+#queue header .meta { flex: 1; }
+#queueBody { flex: 1; overflow-y: auto; }
+#queueBody h3 {
+  margin: 14px 6px 6px; font-size: 11px; font-weight: 700; text-transform: uppercase;
+  letter-spacing: .12em; color: var(--muted);
+}
+#queueNow .row strong { color: var(--red-2); }
+#queueNow .row { cursor: default; }
+#queue .fine { text-align: center; font-size: 11px; color: var(--muted); margin: 4px 0 0; }
+#queueBtn { color: var(--muted); }
+#queueBtn:hover { color: var(--text); }
+#queueBtn.on { color: var(--red-2); background: rgba(255, 66, 87, 0.12); }

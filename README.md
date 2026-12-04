@@ -16,6 +16,7 @@ Reproductor de escritorio **ligero** para Spotify Premium, hecho con [Tauri](htt
 - Buscador dentro de cada playlist y de tus canciones (Ctrl+F)
 - Título de la ventana con "Artista - Canción" y botones de me gusta, anterior, play/pausa y siguiente en la miniatura de la barra de tareas
 - Letras sincronizadas con la canción (botón ♪ del reproductor), obtenidas de [LRCLIB](https://lrclib.net); solo se envían título, artista, álbum y duración de la canción
+- Cola de reproducción: botón en cada canción para añadirla a la cola y panel con lo que suena y lo que viene
 - Aviso cuando hay una versión nueva publicada en GitHub
 - Inicio de sesión seguro con OAuth **PKCE** (sin backend ni secretos)
 

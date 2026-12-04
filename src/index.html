@@ -71,6 +71,24 @@
     </div>
   </section>
 
+  <section id="queue" hidden>
+    <header>
+      <div class="meta">
+        <strong>Cola de reproducción</strong>
+        <span id="queueSub"></span>
+      </div>
+      <button id="queueClose" title="Cerrar la cola">✕</button>
+    </header>
+    <div id="queueBody">
+      <h3 id="queueNowTitle">Reproduciendo ahora</h3>
+      <ul id="queueNow"></ul>
+      <h3 id="queueNextTitle">A continuación</h3>
+      <ul id="queueNext"></ul>
+      <p id="queueEmpty" class="msg" hidden>No hay nada en la cola. Pulsa el botón de cola de cualquier canción para añadirla.</p>
+    </div>
+    <p class="fine">Spotify solo permite añadir al final de la cola; no se puede quitar ni reordenar desde aquí.</p>
+  </section>
+
   <section id="lyrics" hidden>
     <header>
       <div class="meta">
@@ -100,6 +118,7 @@
       </div>
       <button id="like" aria-label="Me gusta" title="Me gusta">♡</button>
       <button id="lyricsBtn" aria-label="Letras" title="Letras">♪</button>
+      <button id="queueBtn" aria-label="Cola" title="Cola de reproducción"></button>
     </div>
     <div class="controls">
       <button id="shuffle" aria-label="Aleatorio" title="Aleatorio">🔀</button>
