@@ -54,6 +54,14 @@ Para generar un instalador: `npm run tauri build`.
 
 ## Overlay para OBS
 
+<p>
+  <img src="docs/overlay-playing.png" alt="Overlay reproduciendo: portada, título y artista" width="280">
+  <img src="docs/overlay-next.png" alt="Aviso al saltar de canción" width="280">
+  <img src="docs/overlay-paused.png" alt="Overlay en pausa, con la información visible" width="280">
+</p>
+
+*De izquierda a derecha: reproduciendo, aviso al saltar de canción y en pausa. Las capturas usan datos y portada de ejemplo.*
+
 Botón de antena en la cabecera de la app → activa el interruptor. La app sirve una página solo en tu propio equipo (`127.0.0.1`, apagada por defecto). En OBS: **＋ → Fuente de navegador**, pega la dirección que muestra la app (por defecto `http://127.0.0.1:8899/overlay`) y usa el ancho y el alto que te indica la app según el tamaño y la resolución que elijas (por ejemplo 780 × 180 para 1440p con el tamaño "Grande").
 
 Opciones extra, añadidas al final de la dirección: `&accent=%2300ff88` (color del artista), `&hide=paused` (ocultar en pausa), `&cover=0` (sin portada), `&align=right` (alineado a la derecha), `&shade=0` / `&shade=2` (sombreado detrás del texto más débil o más fuerte; por defecto 1), `&pause=10` (segundos de espera antes de repetir el desplazamiento de un texto largo; por defecto 6), `&first=2` (espera antes del primer desplazamiento de cada canción; por defecto 1), `&actions=0` (sin las animaciones de siguiente, anterior y pausa), `&lang=es` (textos de esas animaciones en español; por defecto en inglés) y `&bg=1` (con fondo).
@@ -70,3 +78,7 @@ Consulta la [guía de migración](https://developer.spotify.com/documentation/we
 ## Privacidad
 
 El Client ID y los tokens se guardan solo en el almacenamiento local de la app en tu equipo. No hay servidores intermedios: la app habla directamente con Spotify.
+
+## Licencia
+
+MIT. Consulta el archivo [LICENSE](LICENSE).
