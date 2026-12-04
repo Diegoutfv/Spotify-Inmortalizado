@@ -1,0 +1,328 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Now playing overlay</title>
+<style>
+  :root { --accent: #ff5468; --w: 380px; --size: 1; --shade: .4; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: transparent; overflow: hidden; }
+  body { font-family: "Segoe UI Variable", "Segoe UI", system-ui, sans-serif; }
+
+  /* zoom (no transform) para que la caja crezca de verdad y OBS no recorte el contenido */
+  #wrap { position: relative; display: inline-block; padding: 8px; zoom: var(--size); }
+  body.right #wrap { float: right; }
+
+  /* La tarjeta de la canción (#card) y la del aviso de acción (#actioncard) comparten estilo.
+     Oculta, cada una se desplaza --dx para poder entrar/salir deslizándose. */
+  #card, #actioncard {
+    isolation: isolate; display: flex; align-items: center; gap: 14px; opacity: 0;
+    transform: translateX(var(--dx, 0px));
+    transition: opacity .25s ease, transform .35s cubic-bezier(.22, 1, .36, 1);
+  }
+  #card { position: relative; }
+  #actioncard { position: absolute; left: 8px; top: 8px; pointer-events: none; }
+  body.right #actioncard { left: auto; right: 8px; }
+  #card.show, #actioncard.show { opacity: 1; transform: none; }
+  #card.bg, #actioncard.bg { padding: 12px 18px 12px 12px; border-radius: 16px; background: rgba(10, 10, 11, .72); }
+  #card.right, #actioncard.right { flex-direction: row-reverse; text-align: right; }
+  #card.nocover #coverbox { display: none; }
+
+  /* Sombreado suave detrás de la tarjeta, para que se lea sobre cualquier escena (&shade=0 lo quita, &shade=2 lo refuerza). */
+  #card::before, #actioncard::before {
+    content: ""; position: absolute; inset: -4px; z-index: -1; border-radius: 18px; pointer-events: none;
+    background: rgba(0, 0, 0, var(--shade)); box-shadow: 0 0 6px rgba(0, 0, 0, var(--shade));
+  }
+  #card.bg::before, #actioncard.bg::before { display: none; } /* con &bg=1 ya hay un panel propio */
+
+  /* Portada, con el icono de pausa encima cuando la canción está en pausa */
+  #coverbox { position: relative; width: 64px; height: 64px; flex: none; }
+  #cover {
+    display: block; width: 100%; height: 100%; border-radius: 12px; object-fit: cover; background: #222;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, .45); transition: filter .4s ease;
+  }
+  #pauseglyph {
+    position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    opacity: 0; transition: opacity .35s ease; pointer-events: none;
+  }
+  #pauseglyph svg { width: 30px; height: 30px; fill: #fff; filter: drop-shadow(0 1px 4px rgba(0, 0, 0, .7)); }
+  #card.paused #cover { filter: brightness(.5); }
+  #card.paused #pauseglyph { opacity: 1; }
+
+  /* Aviso de acción (siguiente / anterior): solo el símbolo, con el mismo contorno oscuro que las letras */
+  #actionicon { width: 64px; height: 64px; flex: none; display: flex; align-items: center; justify-content: center; }
+  #actionicon svg {
+    width: 46px; height: 46px; fill: #fff;
+    filter: drop-shadow(0 0 1px rgba(0, 0, 0, .95)) drop-shadow(0 0 2px rgba(0, 0, 0, .9)) drop-shadow(0 2px 6px rgba(0, 0, 0, .7));
+  }
+  #actioncard.act-next #actionicon svg { animation: nudgeNext .5s cubic-bezier(.22, 1, .36, 1); }
+  #actioncard.act-prev #actionicon svg { animation: nudgePrev .5s cubic-bezier(.22, 1, .36, 1); }
+  @keyframes nudgeNext { from { transform: translateX(-16px) scale(.7); opacity: 0; } to { transform: none; opacity: 1; } }
+  @keyframes nudgePrev { from { transform: translateX(16px) scale(.7); opacity: 0; } to { transform: none; opacity: 1; } }
+
+  /* Contorno oscuro alrededor de las letras (sigue la forma del texto aunque se esté desplazando). */
+  #text, #actiontext {
+    display: flex; flex-direction: column; gap: 2px; min-width: 0; max-width: var(--w);
+    filter: drop-shadow(0 0 1px rgba(0, 0, 0, .95)) drop-shadow(0 0 2px rgba(0, 0, 0, .9)) drop-shadow(0 2px 6px rgba(0, 0, 0, .7));
+  }
+
+  /* Cada línea recorta su texto; si no cabe, avanza hasta el final, se desvanece y reaparece desde el inicio. */
+  .line { overflow: hidden; white-space: nowrap; max-width: 100%; }
+  .txt { display: inline-block; will-change: transform; }
+  .line.flow {
+    -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent);
+    mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent);
+  }
+  /* La animación de desplazamiento se crea en JavaScript (ver measure) para fijar las pausas en segundos. */
+
+  #title, #actiontitle { font-size: 22px; font-weight: 800; line-height: 1.25; color: #fff; }
+  #artist, #actionsub { font-size: 15px; font-weight: 700; line-height: 1.3; color: var(--accent); }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <div id="card">
+    <div id="coverbox">
+      <img id="cover" alt="" referrerpolicy="no-referrer">
+      <div id="pauseglyph"><svg viewBox="0 0 24 24"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg></div>
+    </div>
+    <div id="text">
+      <div class="line" id="title"><span class="txt"></span></div>
+      <div class="line" id="artist"><span class="txt"></span></div>
+    </div>
+  </div>
+  <div id="actioncard">
+    <div id="actionicon"><svg viewBox="0 0 24 24"><path id="actionpath" d=""/></svg></div>
+    <div id="actiontext">
+      <div class="line" id="actiontitle"><span class="txt"></span></div>
+      <div class="line" id="actionsub"><span class="txt"></span></div>
+    </div>
+  </div>
+</div>
+<script>
+(() => {
+  // Opciones por la dirección: ?size=1.5 &accent=%23ff4257 &w=500 &hide=paused &cover=0 &align=right &bg=1
+  //                            &shade=0|1|2 &pause=6 &first=1 &actions=0 &lang=en|es
+  const q = new URLSearchParams(location.search);
+  const num = (key, def, lo, hi) => {
+    const v = parseFloat(q.get(key));
+    return Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : def;
+  };
+  const root = document.documentElement.style;
+  const accent = (q.get("accent") || "").replace(/^#/, "");
+  if (/^[0-9a-f]{3,8}$/i.test(accent)) root.setProperty("--accent", "#" + accent);
+  root.setProperty("--size", String(num("size", 1, 0.3, 4)));
+  root.setProperty("--w", num("w", 380, 120, 1600) + "px");
+  root.setProperty("--shade", String([0, 0.4, 0.65][Math.round(num("shade", 1, 0, 2))]));
+
+  const card = document.getElementById("card");
+  const actionCard = document.getElementById("actioncard");
+  const cover = document.getElementById("cover");
+  const titleEl = document.getElementById("title");
+  const artistEl = document.getElementById("artist");
+  const actionTitle = document.getElementById("actiontitle");
+  const actionSub = document.getElementById("actionsub");
+  const actionPath = document.getElementById("actionpath");
+  if (q.get("cover") === "0") card.classList.add("nocover");
+  if (q.get("align") === "right") { document.body.classList.add("right"); card.classList.add("right"); actionCard.classList.add("right"); }
+  if (q.get("bg") === "1") { card.classList.add("bg"); actionCard.classList.add("bg"); }
+  const hidePaused = q.get("hide") === "paused";
+  const pauseSec = num("pause", 6, 0, 120); // segundos de espera antes de repetir el desplazamiento
+  const firstSec = Math.min(num("first", 1, 0, 120), pauseSec); // espera antes del primer desplazamiento de una canción nueva
+  const actionsOn = q.get("actions") !== "0"; // animaciones de siguiente / anterior / pausa
+
+  // Textos de las animaciones de acción (inglés por defecto; &lang=es para español).
+  const TEXTS = {
+    en: { next: ["Next", "Next track"], prev: ["Previous", "Previous track"], pause: "Paused", play: "Playing" },
+    es: { next: ["Siguiente", "Canción siguiente"], prev: ["Anterior", "Canción anterior"], pause: "En pausa", play: "Reproduciendo" },
+  };
+  const T = TEXTS[q.get("lang") === "es" ? "es" : "en"];
+  document.documentElement.lang = q.get("lang") === "es" ? "es" : "en";
+  const ICONS = { next: "M16 6h2v12h-2zM6 18l8.5-6L6 6z", prev: "M6 6h2v12H6zm3.5 6 8.5 6V6z" };
+
+  // Se usan temporizadores (no requestAnimationFrame) para que funcione aunque OBS no esté dibujando la fuente.
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const frame = () => wait(60);
+
+  const stop = (line) => {
+    line.firstElementChild.getAnimations().forEach((a) => a.cancel());
+    line.classList.remove("flow");
+  };
+
+  // Ciclo: aparece suavemente -> espera (pauseSec) -> avanza a ~55 px/s -> pausa al final -> se desvanece y reaparece desde el inicio.
+  function measure(line) {
+    const txt = line.firstElementChild;
+    stop(line);
+    const overflow = txt.offsetWidth - line.clientWidth;
+    if (overflow > 2) {
+      const shift = overflow + 28;
+      const scroll = shift / 55;
+      const fadeIn = 0.5;
+      const hold = 2.2;
+      const fadeOut = 0.45;
+      const total = fadeIn + pauseSec + scroll + hold + fadeOut;
+      const at = (s) => s / total;
+      const start = "translateX(0)";
+      const end = `translateX(${-shift}px)`;
+      // Al terminar, el texto se desvanece en el extremo y el salto al inicio ocurre mientras es invisible.
+      txt.animate(
+        [
+          { transform: start, opacity: 0, offset: 0, easing: "ease-out" },
+          { transform: start, opacity: 1, offset: at(fadeIn) },
+          { transform: start, opacity: 1, offset: at(fadeIn + pauseSec), easing: "linear" },
+          { transform: end, opacity: 1, offset: at(fadeIn + pauseSec + scroll) },
+          { transform: end, opacity: 1, offset: at(fadeIn + pauseSec + scroll + hold), easing: "ease-in" },
+          { transform: end, opacity: 0, offset: 1 },
+        ],
+        {
+          duration: total * 1000,
+          iterations: Infinity,
+          easing: "linear",
+          // La primera vuelta empieza ya dentro de la espera, para que el primer desplazamiento llegue tras firstSec.
+          iterationStart: (fadeIn + pauseSec - firstSec) / total,
+        }
+      );
+      line.classList.add("flow");
+    }
+  }
+
+  const setText = (line, text) => { line.firstElementChild.textContent = text; };
+
+  // ---- Estado: lo último que dijo la app y lo que muestra la tarjeta ----
+  let last = null; // última respuesta de /now (null si la app está cerrada)
+  let shownSeq = -1; // canción que muestra la tarjeta ahora
+  let shown = { title: "", artist: "" };
+  let aseq = null; // contador de acciones ya procesadas
+
+  const visible = () => !!last && !!last.title && !(hidePaused && !last.playing);
+  const syncVisible = () => {
+    card.classList.toggle("show", visible());
+    card.classList.toggle("paused", !!last && !!last.title && !last.playing);
+  };
+
+  // Las animaciones se ejecutan una tras otra (nunca a la vez).
+  let chain = Promise.resolve();
+  let pending = 0;
+  const enqueue = (fn) => {
+    pending++;
+    chain = chain.then(fn).catch(() => {}).finally(() => { pending--; });
+  };
+
+  function fill(d) {
+    shown = { title: d.title || "", artist: d.artist || "" };
+    setText(titleEl, shown.title);
+    setText(artistEl, shown.artist);
+    cover.src = d.cover || "";
+  }
+
+  // Cambia el contenido de la tarjeta mientras está oculta.
+  async function prepareTrack() {
+    if (!last) return;
+    fill(last);
+    await frame();
+    measure(titleEl);
+    measure(artistEl);
+    shownSeq = last.seq;
+  }
+
+  // Muestra en la tarjeta la última canción recibida (con fundido de salida previo si hace falta).
+  async function showTrack(fadeMs) {
+    card.classList.remove("show");
+    await wait(fadeMs);
+    await prepareTrack();
+    syncVisible();
+  }
+
+  // Coloca un elemento (sin transición) en su posición oculta desplazada --dx.
+  function placeHidden(el, dx) {
+    el.style.transition = "none";
+    el.style.setProperty("--dx", dx + "px");
+    void el.offsetWidth;
+    el.style.transition = "";
+  }
+
+  // Al saltar de canción: la tarjeta sale deslizándose hacia un lado mientras entra el aviso ("Next"/"Previous");
+  // luego el aviso sale y la canción nueva entra por el lado contrario. Todo solapado, sin huecos vacíos.
+  async function skipSequence(kind) {
+    if (!visible()) return;
+    const s = kind === "next" ? 1 : -1;
+    const slide = 14;
+    actionPath.setAttribute("d", ICONS[kind]);
+    setText(actionTitle, T[kind][0]);
+    setText(actionSub, T[kind][1]);
+    actionCard.classList.remove("act-next", "act-prev");
+    placeHidden(actionCard, slide * s);
+    void actionCard.offsetWidth;
+    actionCard.classList.add("act-" + kind); // reinicia el movimiento del icono
+    card.style.setProperty("--dx", -slide * s + "px");
+    card.classList.remove("show");
+    actionCard.classList.add("show");
+    await wait(620);
+    await prepareTrack(); // la tarjeta está oculta: se actualiza sin que se note
+    await wait(100);
+    placeHidden(card, slide * s);
+    actionCard.style.setProperty("--dx", -slide * s + "px");
+    actionCard.classList.remove("show");
+    syncVisible();
+    await wait(350);
+    card.style.removeProperty("--dx");
+    actionCard.style.removeProperty("--dx");
+    actionCard.classList.remove("act-next", "act-prev");
+  }
+
+  // Al pausar/reanudar la información se queda visible: se atenúa la portada y la línea del artista cambia un momento.
+  async function stateHint(kind) {
+    if (!last || !last.title || hidePaused) return;
+    syncVisible();
+    artistEl.style.transition = "opacity .22s ease";
+    artistEl.style.opacity = "0";
+    await wait(230);
+    stop(artistEl);
+    setText(artistEl, T[kind]);
+    artistEl.style.opacity = "1";
+    await wait(kind === "pause" ? 1500 : 1100);
+    artistEl.style.opacity = "0";
+    await wait(230);
+    setText(artistEl, shown.artist);
+    measure(artistEl);
+    artistEl.style.opacity = "1";
+  }
+
+  let refreshQueued = false;
+  function refresh() {
+    if (refreshQueued) return;
+    refreshQueued = true;
+    enqueue(async () => {
+      refreshQueued = false;
+      if (last && last.seq !== shownSeq) await showTrack(300);
+      else syncVisible();
+    });
+  }
+
+  async function tick() {
+    try {
+      const res = await fetch("/now", { cache: "no-store" });
+      last = await res.json();
+      if (aseq === null) {
+        aseq = last.aseq; // no se repite una acción antigua al cargar la página
+      } else if (last.aseq !== aseq) {
+        aseq = last.aseq;
+        if (actionsOn) {
+          const kind = last.action;
+          if (kind === "next" || kind === "prev") enqueue(() => skipSequence(kind));
+          else if (kind === "pause" || kind === "play") enqueue(() => stateHint(kind));
+        }
+      }
+      if (last.seq !== shownSeq) refresh();
+      else if (pending === 0) syncVisible();
+    } catch {
+      last = null; // la app está cerrada: se oculta y se sigue intentando
+      if (pending === 0) card.classList.remove("show");
+    }
+    setTimeout(tick, 350);
+  }
+  tick();
+})();
+</script>
+</body>
+</html>

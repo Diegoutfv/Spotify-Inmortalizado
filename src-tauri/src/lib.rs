@@ -53,6 +53,8 @@ async fn wait_for_callback(port: u16) -> Result<String, String> {
     .map_err(|e| e.to_string())?
 }
 
+mod overlay;
+
 #[cfg(windows)]
 mod media_hook;
 #[cfg(windows)]
@@ -63,10 +65,29 @@ mod thumbbar;
 /// El frontend informa de la canción actual para mostrarla en el panel multimedia de Windows.
 #[tauri::command]
 fn media_update(title: String, artist: String, album: String, cover: String, playing: bool) {
+    overlay::set_now(&title, &artist, &album, &cover, playing);
     #[cfg(windows)]
     smtc::send(smtc::Update { title, artist, album, cover, playing });
     #[cfg(not(windows))]
     let _ = (title, artist, album, cover, playing);
+}
+
+/// Enciende el overlay de OBS (servidor local) y devuelve el puerto en el que quedó.
+#[tauri::command]
+fn overlay_start(port: u16) -> Result<u16, String> {
+    overlay::start(port)
+}
+
+/// La app avisa de una acción (siguiente, anterior, pausa, play) para que el overlay la anime.
+#[tauri::command]
+fn overlay_action(kind: String) {
+    overlay::set_action(&kind);
+}
+
+/// Apaga el overlay de OBS.
+#[tauri::command]
+fn overlay_stop() {
+    overlay::stop();
 }
 
 /// Actualiza los botones de la miniatura de la barra de tareas (play/pausa y me gusta).
@@ -99,7 +120,7 @@ pub fn run() {
             let _ = app;
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![wait_for_callback, media_update, thumb_update])
+        .invoke_handler(tauri::generate_handler![wait_for_callback, media_update, thumb_update, overlay_start, overlay_stop, overlay_action])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

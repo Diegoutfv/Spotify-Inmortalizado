@@ -34,6 +34,7 @@
         <button data-tab="library">Me gusta</button>
         <button data-tab="search">Buscar</button>
       </nav>
+      <button id="obsBtn" title="Overlay para OBS"></button>
       <button id="logout" title="Cerrar sesión">⎋</button>
     </header>
     <p id="status" class="msg"></p>
@@ -100,6 +101,51 @@
     <div id="lyricsBody"></div>
     <p class="fine">Letras: LRCLIB (lrclib.net)</p>
   </section>
+
+  <div id="obsDialog" hidden>
+    <div class="card">
+      <h3>Overlay para OBS</h3>
+      <label class="switchrow">
+        <input id="obsToggle" type="checkbox">
+        <span>Mostrar la canción en mi stream</span>
+      </label>
+      <div id="obsInfo" hidden>
+        <p class="msg">En OBS: <strong>＋ → Fuente de navegador</strong>, pega esta dirección y usa el tamaño de abajo.</p>
+        <div class="obsrow">
+          <label>Tamaño
+            <select id="obsPreset">
+              <option value="small">Pequeño</option>
+              <option value="medium">Mediano</option>
+              <option value="large" selected>Grande</option>
+              <option value="xlarge">Muy grande</option>
+            </select>
+          </label>
+          <label>Resolución base de OBS
+            <select id="obsRes">
+              <option value="1080">1080p</option>
+              <option value="1440" selected>1440p</option>
+              <option value="2160">4K (2160p)</option>
+            </select>
+          </label>
+        </div>
+        <p id="obsSize" class="obsmeasure"></p>
+        <div class="obsurl">
+          <input id="obsUrl" type="text" readonly>
+          <button id="obsCopy" class="pill" type="button">Copiar</button>
+        </div>
+        <p class="msg small">Opciones extra (añádelas al final de la dirección, separadas por &amp;):<br>
+          <code>&amp;accent=%2300ff88</code> color del artista · <code>&amp;hide=paused</code> ocultar en pausa ·
+          <code>&amp;cover=0</code> sin portada · <code>&amp;align=right</code> a la derecha ·
+          <code>&amp;shade=2</code> sombreado más fuerte (<code>&amp;shade=0</code> lo quita) ·
+          <code>&amp;pause=10</code> segundos de espera antes de repetir el desplazamiento (6 por defecto) ·
+          <code>&amp;first=2</code> espera antes del primer desplazamiento de cada canción (1 por defecto) ·
+          <code>&amp;actions=0</code> sin las animaciones de siguiente, anterior y pausa ·
+          <code>&amp;lang=es</code> textos de esas animaciones en español (por defecto en inglés) ·
+          <code>&amp;bg=1</code> con fondo (suma unos 30 × tamaño al ancho y 24 × tamaño al alto)</p>
+      </div>
+      <button id="obsClose" class="textbtn" type="button">Cerrar</button>
+    </div>
+  </div>
 
   <div id="picker" hidden>
     <div class="card">

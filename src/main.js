@@ -43,6 +43,7 @@ const ICON = {
   lyrics: svg("M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-2 12H6v-2h12v2zm0-3H6V9h12v2zm0-3H6V6h12v2z"),
   queue: svg("M15 6H3v2h12V6zm0 4H3v2h12v-2zM3 16h8v-2H3v2zM17 6v8.18c-.31-.11-.65-.18-1-.18-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3V8h3V6h-5z"),
   queueAdd: svg("M3 6h11v2H3zM3 10h11v2H3zM3 14h7v2H3zM15 16h6v2h-6zM17 14h2v6h-2z"),
+  broadcast: svg("M12 10a2 2 0 100 4 2 2 0 000-4zM7.8 7.8a6 6 0 000 8.4l1.4-1.4a4 4 0 010-5.6zM16.2 7.8l-1.4 1.4a4 4 0 010 5.6l1.4 1.4a6 6 0 000-8.4z"),
   pin: svg("M16 9V4h1c.55 0 1-.45 1-1s-.45-1-1-1H7c-.55 0-1 .45-1 1s.45 1 1 1h1v5c0 1.66-1.34 3-3 3v2h5.97v7l1 1 1-1v-7H19v-2c-1.66 0-3-1.34-3-3z"),
 };
 
@@ -563,13 +564,18 @@ async function toggleLike() {
 
 /* ---------- Controles y estado de reproducción ---------- */
 
+// Avisa al overlay de OBS de una acción para que la anime (siguiente, anterior, pausa, play).
+function overlayAction(kind) {
+  invoke("overlay_action", { kind }).catch(() => {});
+}
+
 // Controles de reproducción (botones, teclas multimedia y miniatura de la barra de tareas).
 const ctl = {
   toggle: () => player?.togglePlay(),
   play: () => player?.resume(),
   pause: () => player?.pause(),
-  next: () => player?.nextTrack(),
-  prev: () => player?.previousTrack(),
+  next: () => { overlayAction("next"); return player?.nextTrack(); },
+  prev: () => { overlayAction("prev"); return player?.previousTrack(); },
 };
 
 // Título de la ventana: "Artista - Canción" mientras suena algo (se ve en la barra de tareas).
@@ -699,9 +705,19 @@ function initPlayer() {
   document.head.append(s);
 }
 
+// Para detectar pausa/reanudación de la misma canción (venga de donde venga: teclas, botones o el móvil).
+let prevTrackUri = null;
+let prevPausedFlag = null;
+
 function renderState(state) {
   lastState = state;
   if (!state) return;
+  const curUri = state.track_window.current_track.uri;
+  if (curUri === prevTrackUri && prevPausedFlag !== null && prevPausedFlag !== state.paused) {
+    overlayAction(state.paused ? "pause" : "play");
+  }
+  prevTrackUri = curUri;
+  prevPausedFlag = state.paused;
   const t = state.track_window.current_track;
   $("title").textContent = t.name;
   $("artist").textContent = t.artists.map((a) => a.name).join(", ");
@@ -1025,6 +1041,57 @@ function toggleQueue(force) {
   setPanel((force ?? $("queue").hidden) ? "queue" : null);
 }
 
+/* ---------- Overlay para OBS ---------- */
+
+// Servidor local (solo 127.0.0.1, apagado por defecto) que sirve una página para la "Fuente de navegador" de OBS.
+// La app ya le envía la canción actual con media_update; aquí solo se enciende y se muestra la dirección.
+const OBS_PORT = 8899;
+
+// Tamaños recomendados, calculados para un lienzo de 1440p y escalados a la resolución elegida.
+// Medidas de la fuente de navegador: ancho = (94 + w) × size, alto = 80 × size.
+const OBS_PRESETS = {
+  small: { size: 1.4, w: 340 },
+  medium: { size: 1.8, w: 320 },
+  large: { size: 2.2, w: 260 }, // portada de unos 140 px en 1440p
+  xlarge: { size: 2.6, w: 300 },
+};
+let obsBase = "";
+
+function renderObsInfo() {
+  if (!obsBase) return;
+  const p = OBS_PRESETS[$("obsPreset").value] || OBS_PRESETS.large;
+  const factor = (Number($("obsRes").value) || 1440) / 1440;
+  const size = Math.round(p.size * factor * 10) / 10;
+  const width = Math.ceil(((94 + p.w) * size) / 5) * 5;
+  const height = Math.ceil((80 * size) / 5) * 5;
+  $("obsUrl").value = `${obsBase}?size=${size}&w=${p.w}`;
+  $("obsSize").textContent = `Tamaño de la fuente: ancho ${width} × alto ${height} (déjala al 100 % de escala en OBS).`;
+  ls.set("obs_preset", $("obsPreset").value);
+  ls.set("obs_res", $("obsRes").value);
+}
+
+async function setObsOverlay(on) {
+  try {
+    if (on) {
+      const port = await invoke("overlay_start", { port: OBS_PORT });
+      obsBase = `http://127.0.0.1:${port}/overlay`;
+      renderObsInfo();
+    } else {
+      await invoke("overlay_stop");
+      obsBase = "";
+      $("obsUrl").value = "";
+    }
+    ls.set("obs_overlay", on ? "1" : "0");
+  } catch (e) {
+    on = false;
+    ls.set("obs_overlay", "0");
+    setStatus(`No se pudo activar el overlay: ${e?.message || e}`, true);
+  }
+  $("obsToggle").checked = on;
+  $("obsInfo").hidden = !on;
+  $("obsBtn").classList.toggle("on", on);
+}
+
 /* ---------- Aviso de nueva versión ---------- */
 
 // Se consulta el último release publicado en GitHub y, si es más nuevo que esta versión,
@@ -1080,6 +1147,7 @@ function startApp() {
   setupThumbButtons();
   selectTab("playlists");
   checkForUpdate();
+  if (ls.get("obs_overlay") === "1") setObsOverlay(true);
 }
 
 $("loginBtn").addEventListener("click", login);
@@ -1099,6 +1167,18 @@ $("newPlForm").addEventListener("submit", (e) => {
 });
 $("pickerClose").addEventListener("click", () => { $("picker").hidden = true; });
 $("like").addEventListener("click", toggleLike);
+$("obsBtn").addEventListener("click", () => { $("obsDialog").hidden = false; });
+$("obsClose").addEventListener("click", () => { $("obsDialog").hidden = true; });
+$("obsDialog").addEventListener("click", (e) => { if (e.target === $("obsDialog")) $("obsDialog").hidden = true; });
+$("obsToggle").addEventListener("change", (e) => setObsOverlay(e.target.checked));
+$("obsPreset").value = OBS_PRESETS[ls.get("obs_preset")] ? ls.get("obs_preset") : "large";
+$("obsRes").value = ["1080", "1440", "2160"].includes(ls.get("obs_res")) ? ls.get("obs_res") : "1440";
+$("obsPreset").addEventListener("change", renderObsInfo);
+$("obsRes").addEventListener("change", renderObsInfo);
+$("obsCopy").addEventListener("click", async () => {
+  try { await navigator.clipboard.writeText($("obsUrl").value); $("obsCopy").textContent = "¡Copiado!"; } catch { $("obsUrl").select(); $("obsCopy").textContent = "Cópialo a mano"; }
+  setTimeout(() => { $("obsCopy").textContent = "Copiar"; }, 1500);
+});
 $("lyricsBtn").addEventListener("click", () => toggleLyrics());
 $("queueBtn").addEventListener("click", () => toggleQueue());
 $("queueClose").addEventListener("click", () => toggleQueue(false));
@@ -1158,6 +1238,7 @@ $("next").innerHTML = ICON.next;
 $("repeat").innerHTML = ICON.repeat;
 $("like").innerHTML = ICON.heart;
 $("logout").innerHTML = ICON.logout;
+$("obsBtn").innerHTML = ICON.broadcast;
 $("lyricsBtn").innerHTML = ICON.lyrics;
 $("queueBtn").innerHTML = ICON.queue;
 setFill($("vol"));

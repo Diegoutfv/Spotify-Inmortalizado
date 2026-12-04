@@ -17,6 +17,7 @@ Reproductor de escritorio **ligero** para Spotify Premium, hecho con [Tauri](htt
 - Título de la ventana con "Artista - Canción" y botones de me gusta, anterior, play/pausa y siguiente en la miniatura de la barra de tareas
 - Letras sincronizadas con la canción (botón ♪ del reproductor), obtenidas de [LRCLIB](https://lrclib.net); solo se envían título, artista, álbum y duración de la canción
 - Cola de reproducción: botón en cada canción para añadirla a la cola y panel con lo que suena y lo que viene
+- Overlay para OBS: muestra la canción que suena (portada, título y artista, con desplazamiento para textos largos) en una Fuente de navegador, con animaciones al saltar de canción y al pausar
 - Aviso cuando hay una versión nueva publicada en GitHub
 - Inicio de sesión seguro con OAuth **PKCE** (sin backend ni secretos)
 
@@ -51,6 +52,11 @@ La primera compilación tarda unos minutos. Al abrir la ventana, pega tu Client 
 
 Para generar un instalador: `npm run tauri build`.
 
+## Overlay para OBS
+
+Botón de antena en la cabecera de la app → activa el interruptor. La app sirve una página solo en tu propio equipo (`127.0.0.1`, apagada por defecto). En OBS: **＋ → Fuente de navegador**, pega la dirección que muestra la app (por defecto `http://127.0.0.1:8899/overlay`) y usa el ancho y el alto que te indica la app según el tamaño y la resolución que elijas (por ejemplo 780 × 180 para 1440p con el tamaño "Grande").
+
+Opciones extra, añadidas al final de la dirección: `&accent=%2300ff88` (color del artista), `&hide=paused` (ocultar en pausa), `&cover=0` (sin portada), `&align=right` (alineado a la derecha), `&shade=0` / `&shade=2` (sombreado detrás del texto más débil o más fuerte; por defecto 1), `&pause=10` (segundos de espera antes de repetir el desplazamiento de un texto largo; por defecto 6), `&first=2` (espera antes del primer desplazamiento de cada canción; por defecto 1), `&actions=0` (sin las animaciones de siguiente, anterior y pausa), `&lang=es` (textos de esas animaciones en español; por defecto en inglés) y `&bg=1` (con fondo).
 ## Limitaciones de Spotify (modo desarrollo)
 
 Las apps nuevas están en *Development mode*:
